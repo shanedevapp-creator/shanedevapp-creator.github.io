@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>影片合併器</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: one narrow column, a work table. Type: Alfa Slab One (the channel's wood-type face) for the name, Noto Sans TC for everything else. */
+:root {
+  --bg: #E6E4DF;
+  --panel: #F3F2EE;
+  --fg: #23201D;
+  --muted: #6A645C;
+  --rule: #C9C5BC;
+  --accent: #A3262C;
+  --accent-fg: #FFF8F2;
+  --ok: #2F6B3F;
+  --warn: #9A5B00;
+  --display: "Alfa Slab One", "Noto Serif TC", Georgia, serif;
+  --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1B1917; --panel: #25221F; --fg: #ECE7DE; --muted: #A39B8E; --rule: #3B3631;
+    --accent: #D8473F; --accent-fg: #1B1917; --ok: #7FC08E; --warn: #E0A040;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1B1917; --panel: #25221F; --fg: #ECE7DE; --muted: #A39B8E; --rule: #3B3631;
+  --accent: #D8473F; --accent-fg: #1B1917; --ok: #7FC08E; --warn: #E0A040;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--sans); line-height: 1.65;
+  padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.15; margin: 0; letter-spacing: .01em; text-wrap: balance; }
+.lede { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 60ch; }
+.block { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.label { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+button {
+  font: 500 16px/1.2 var(--sans); min-height: 46px; padding: 0 18px; border-radius: 4px; cursor: pointer;
+  border: 1px solid var(--rule); background: transparent; color: var(--fg);
+  display: inline-flex; align-items: center; justify-content: center; text-align: center;
+}
+button:focus-visible, .pick:focus-within, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.pick { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); pointer-events: none; }
+.alt { font-size: 14px; color: var(--muted); }
+.alt summary { cursor: pointer; min-height: 32px; }
+.alt input { display: block; margin-top: 8px; max-width: 100%; font: 15px var(--sans); color: var(--fg); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.row > * { min-width: 0; }
+ol.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+ol.files li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--rule); align-items: center; }
+ol.files li:first-child { border-top: 0; }
+.fname { overflow-wrap: anywhere; font-size: 15px; }
+.fmeta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tools { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 6px; }
+.tools button { min-height: 40px; min-width: 44px; padding: 0 10px; font-size: 15px; }
+.total { margin: 0; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { margin: 0; color: var(--muted); font-size: 15px; }
+.status { margin: 0; font-size: 15px; min-height: 1.65em; overflow-wrap: anywhere; }
+.status.ok { color: var(--ok); }
+.status.err { color: var(--warn); }
+input[type=text] { font: 16px var(--sans); min-height: 46px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--rule); background: var(--bg); color: var(--fg); width: 100%; }
+video { width: 100%; max-height: 300px; background: #000; border-radius: 4px; }
+.note { margin: 0; font-size: 13px; color: var(--muted); max-width: 60ch; }
+@media (prefers-reduced-motion: no-preference) { button { transition: opacity .15s; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="alt"><a href="../" style="color:inherit">← 工具箱</a></p>
+  <header>
+    <h1>影片合併器</h1>
+    <p class="lede">把同一次渲染出來的 MP4 章節接成一個檔案。不重新壓縮、不上傳，全程在這支手機上處理。</p>
+  </header>
+
+  <section class="block" aria-labelledby="l-pick">
+    <p class="label" id="l-pick">選擇章節</p>
+    <input id="picker" class="vh" type="file" multiple tabindex="-1">
+    <button class="pick" id="pickbtn" type="button">選擇 MP4 檔案</button>
+    <details class="alt"><summary>按鈕沒反應？改用系統原生的選擇器</summary><input id="picker2" type="file" multiple></details>
+    <p class="empty" id="empty">還沒有檔案。一次選完所有章節，頁面會依檔名排好順序。</p>
+    <ol class="files" id="list" hidden></ol>
+    <p class="total" id="total" hidden></p>
+    <div class="row" id="listtools" hidden><button id="clear" type="button">清除全部</button></div>
+  </section>
+
+  <section class="block" aria-labelledby="l-join">
+    <p class="label" id="l-join">合併</p>
+    <button id="join" class="primary" type="button" disabled>合併</button>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <video id="preview" controls playsinline preload="metadata" hidden></video>
+    <p class="note">章節必須用相同設定渲染（解析度、影格率、音訊格式一致），否則頁面會告訴你哪一個不合。接合處的聲音可能比畫面多出不到 0.1 秒。</p>
+  </section>
+
+  <section class="block" aria-labelledby="l-save" id="savebox" hidden>
+    <p class="label" id="l-save">儲存</p>
+    <label for="outname" class="fmeta">檔名</label>
+    <input id="outname" type="text" value="joined.mp4" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="save" class="primary" type="button" disabled>儲存檔案</button>
+    <p class="status" id="savestatus" role="status" aria-live="polite"></p>
+  </section>
+</main>
+
+<script>
+/* mp4join: join MP4 files that were encoded with the same settings, without re-encoding.
+   mp4Join(files) takes Blob/File objects in playing order and resolves {blob, seconds}.
+   Only the index (moov box) of each file is read into memory; the video and audio data are
+   passed on as Blob slices. */
+(function (root) {
+  var TD = new TextDecoder();
+  var TE = new TextEncoder();
+  var CONT = { moov: 1, trak: 1, mdia: 1, minf: 1, stbl: 1, edts: 1 };
+
+  function u8(buf) { return new Uint8Array(buf); }
+  function dvOf(a) { return new DataView(a.buffer, a.byteOffset, a.byteLength); }
+  function fourcc(a, o) { return String.fromCharCode(a[o], a[o + 1], a[o + 2], a[o + 3]); }
+  function concat(list) {
+    var n = 0, i, o = 0;
+    for (i = 0; i < list.length; i++) n += list[i].length;
+    var out = new Uint8Array(n);
+    for (i = 0; i < list.length; i++) { out.set(list[i], o); o += list[i].length; }
+    return out;
+  }
+  function fail(msg) { var e = new Error(msg); e.userMessage = msg; throw e; }
+
+  /* top level of one file: ftyp bytes, moov bytes, mdat payload range */
+  async function readTop(file) {
+    var pos = 0, ftyp = null, moov = null, mdat = null;
+    while (pos + 8 <= file.size) {
+      var h = u8(await file.slice(pos, Math.min(pos + 16, file.size)).arrayBuffer());
+      var dv = dvOf(h);
+      var size = dv.getUint32(0), type = fourcc(h, 4), hs = 8;
+      if (size === 1) { size = Number(dv.getBigUint64(8)); hs = 16; }
+      else if (size === 0) size = file.size - pos;
+      if (size < hs) fail('這個檔案不是正常的 MP4。');
+      if (type === 'ftyp') ftyp = u8(await file.slice(pos, pos + size).arrayBuffer());
+      else if (type === 'moov') moov = u8(await file.slice(pos, pos + size).arrayBuffer());
+      else if (type === 'mdat') {
+        if (mdat) fail('這個檔案有多段影音資料，無法直接合併。');
+        mdat = { start: pos + hs, end: pos + size };
+      }
+      pos += size;
+    }
+    if (!ftyp || !moov || !mdat) fail('這個檔案缺少 MP4 的必要區塊，可能沒有下載完整。');
+    return { ftyp: ftyp, moov: moov, mdat: mdat };
+  }
+
+  function parseTree(a, start, end) {
+    var nodes = [], p = start, dv = dvOf(a);
+    while (p + 8 <= end) {
+      var size = dv.getUint32(p), type = fourcc(a, p + 4), hs = 8;
+      if (size === 1) { size = Number(dv.getBigUint64(p + 8)); hs = 16; }
+      else if (size === 0) size = end - p;
+      var n = { type: type, payload: a.subarray(p + hs, p + size) };
+      if (CONT[type]) n.children = parseTree(a, p + hs, p + size);
+      nodes.push(n);
+      p += size;
+    }
+    return nodes;
+  }
+  function find(n, type) {
+    var k = n.children || n;
+    for (var i = 0; i < k.length; i++) if (k[i].type === type) return k[i];
+    return null;
+  }
+  function ser(n) {
+    var body = n.children ? concat(n.children.map(ser)) : n.payload;
+    var out = new Uint8Array(8 + body.length);
+    dvOf(out).setUint32(0, out.length);
+    out.set(TE.encode(n.type), 4);
+    out.set(body, 8);
+    return out;
+  }
+  function mk(type, payload) { return { type: type, payload: payload }; }
+
+  /* ---- sample tables ---- */
+  function readStts(p) { var d = dvOf(p), n = d.getUint32(4), r = []; for (var i = 0; i < n; i++) r.push([d.getUint32(8 + i * 8), d.getUint32(12 + i * 8)]); return r; }
+  function readCtts(p) { var d = dvOf(p), n = d.getUint32(4), r = []; for (var i = 0; i < n; i++) r.push([d.getUint32(8 + i * 8), d.getInt32(12 + i * 8)]); return { ver: p[0], e: r }; }
+  function readStss(p) { var d = dvOf(p), n = d.getUint32(4), r = new Array(n); for (var i = 0; i < n; i++) r[i] = d.getUint32(8 + i * 4); return r; }
+  function readStsz(p) {
+    var d = dvOf(p), fixed = d.getUint32(4), n = d.getUint32(8), r = new Array(n), i;
+    for (i = 0; i < n; i++) r[i] = fixed ? fixed : d.getUint32(12 + i * 4);
+    return r;
+  }
+  function readStsc(p) { var d = dvOf(p), n = d.getUint32(4), r = []; for (var i = 0; i < n; i++) r.push([d.getUint32(8 + i * 12), d.getUint32(12 + i * 12), d.getUint32(16 + i * 12)]); return r; }
+  function readOffsets(node) {
+    var p = node.payload, d = dvOf(p), n = d.getUint32(4), r = new Array(n), i;
+    for (i = 0; i < n; i++) r[i] = node.type === 'co64' ? Number(d.getBigUint64(8 + i * 8)) : d.getUint32(8 + i * 4);
+    return r;
+  }
+
+  function trackInfo(trak) {
+    var mdia = find(trak, 'mdia'), hdlr = find(mdia, 'hdlr'), mdhd = find(mdia, 'mdhd');
+    var minf = find(mdia, 'minf'), stbl = find(minf, 'stbl');
+    var v = mdhd.payload[0], dv = dvOf(mdhd.payload);
+    var info = {
+      trak: trak,
+      kind: fourcc(hdlr.payload, 8),
+      timescale: dv.getUint32(v ? 20 : 12),
+      duration: v ? Number(dv.getBigUint64(24)) : dv.getUint32(16),
+      stsd: find(stbl, 'stsd').payload,
+      stts: readStts(find(stbl, 'stts').payload),
+      ctts: find(stbl, 'ctts') ? readCtts(find(stbl, 'ctts').payload) : null,
+      stss: find(stbl, 'stss') ? readStss(find(stbl, 'stss').payload) : null,
+      sizes: readStsz(find(stbl, 'stsz').payload),
+      stsc: readStsc(find(stbl, 'stsc').payload),
+      chunks: readOffsets(find(stbl, 'stco') || find(stbl, 'co64'))
+    };
+    return info;
+  }
+
+  /* Two sample descriptions count as the same codec setup when they match once the
+     bitrate statistics (btrt box, esds buffer size and bitrates) are ignored; those
+     numbers differ from file to file even with identical encoder settings. */
+  function maskStats(a) {
+    var m = new Uint8Array(a), i, j;
+    for (i = 0; i + 4 <= m.length; i++) {
+      if (fourcc(m, i) === 'btrt') for (j = i + 4; j < i + 16 && j < m.length; j++) m[j] = 0;
+      if (fourcc(m, i) === 'esds') {
+        for (j = i + 4; j + 18 < m.length; j++) {
+          if (m[j] === 4 && m[j + 1] === 0x80 && m[j + 2] === 0x80 && m[j + 3] === 0x80) {
+            for (var q = j + 7; q <= j + 17; q++) m[q] = 0;
+            break;
+          }
+        }
+      }
+    }
+    return m;
+  }
+  function sameBytes(a, b) {
+    if (a.length !== b.length) return false;
+    a = maskStats(a); b = maskStats(b);
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
+  function put32(list) {  /* list of uint32 -> bytes */
+    var o = new Uint8Array(list.length * 4), d = dvOf(o);
+    for (var i = 0; i < list.length; i++) d.setUint32(i * 4, list[i] >>> 0);
+    return o;
+  }
+  function putInt32(list) {
+    var o = new Uint8Array(list.length * 4), d = dvOf(o);
+    for (var i = 0; i < list.length; i++) d.setInt32(i * 4, list[i]);
+    return o;
+  }
+  function header(count, extra) {  /* version/flags + entry count */
+    var o = new Uint8Array(8); dvOf(o).setUint32(4, count);
+    return o;
+  }
+
+  async function mp4Join(files, onProgress) {
+    if (!files.length) fail('先選擇要合併的檔案。');
+    var tops = [], moovs = [], i, t, k;
+    for (i = 0; i < files.length; i++) {
+      if (onProgress) onProgress('讀取第 ' + (i + 1) + ' 個檔案的索引…');
+      var top = await readTop(files[i]);
+      tops.push(top);
+      var moov = { type: 'moov', children: parseTree(top.moov, 8, top.moov.length) };
+      moovs.push(moov);
+    }
+    var traks = moovs.map(function (m) { return m.children.filter(function (c) { return c.type === 'trak'; }).map(trackInfo); });
+    var nT = traks[0].length;
+    for (i = 1; i < traks.length; i++) {
+      if (traks[i].length !== nT) fail('第 ' + (i + 1) + ' 個檔案的影音軌數量和第 1 個不同，不能直接合併。');
+      for (t = 0; t < nT; t++) {
+        if (traks[i][t].kind !== traks[0][t].kind || traks[i][t].timescale !== traks[0][t].timescale ||
+            !sameBytes(traks[i][t].stsd, traks[0][t].stsd))
+          fail('第 ' + (i + 1) + ' 個檔案的編碼設定和第 1 個不同（解析度、影格率或音訊格式），不能直接合併。');
+      }
+    }
+
+    /* where each file's data lands in the joined mdat */
+    var base = [], total = 0;
+    for (i = 0; i < tops.length; i++) { base.push(total); total += tops[i].mdat.end - tops[i].mdat.start; }
+
+    var baseMoov = moovs[0];
+    var mvhd = find(baseMoov, 'mvhd'), mvd = dvOf(mvhd.payload);
+    var mv1 = mvhd.payload[0];
+    var movieTS = mvd.getUint32(mv1 ? 20 : 12);
+    var movieDur = 0;
+    var chunkRefs = [];   /* per track: [{file, off}] in output order */
+    var baseTraks = baseMoov.children.filter(function (c) { return c.type === 'trak'; });
+
+    for (t = 0; t < nT; t++) {
+      var tr = baseTraks[t], first = traks[0][t];
+      var stts = [], ctts = [], hasCtts = false, cttsVer = 0, stss = [], sizes = [], stsc = [], refs = [];
+      var sampleBase = 0, chunkBase = 0, mediaDur = 0;
+      for (i = 0; i < traks.length; i++) {
+        var s = traks[i][t];
+        s.stts.forEach(function (e) {
+          var last = stts[stts.length - 1];
+          if (last && last[1] === e[1]) last[0] += e[0]; else stts.push([e[0], e[1]]);
+        });
+        if (s.ctts) { hasCtts = true; if (s.ctts.ver) cttsVer = 1; }
+        if (s.ctts) s.ctts.e.forEach(function (e) { ctts.push([e[0], e[1]]); });
+        else ctts.push([s.sizes.length, 0]);
+        if (s.stss) s.stss.forEach(function (n) { stss.push(n + sampleBase); });
+        s.sizes.forEach(function (n) { sizes.push(n); });
+        s.stsc.forEach(function (e) { stsc.push([e[0] + chunkBase, e[1], e[2]]); });
+        s.chunks.forEach(function (o) { refs.push({ file: i, off: o }); });
+        sampleBase += s.sizes.length;
+        chunkBase += s.chunks.length;
+        mediaDur += s.duration;
+      }
+      chunkRefs.push(refs);
+
+      var stbl = find(find(find(tr, 'mdia'), 'minf'), 'stbl');
+      var kids = [];
+      kids.push(find(stbl, 'stsd'));
+      var sttsB = concat(stts.map(function (e) { return put32(e); }));
+      kids.push(mk('stts', concat([header(stts.length), sttsB])));
+      if (hasCtts) {
+        var cB = concat(ctts.map(function (e) { return putInt32(e); }));
+        var ch = header(ctts.length); ch[0] = cttsVer;
+        kids.push(mk('ctts', concat([ch, cB])));
+      }
+      if (first.stss) kids.push(mk('stss', concat([header(stss.length), put32(stss)])));
+      var szh = new Uint8Array(12); dvOf(szh).setUint32(8, sizes.length);
+      kids.push(mk('stsz', concat([szh, put32(sizes)])));
+      kids.push(mk('stsc', concat([header(stsc.length), concat(stsc.map(function (e) { return put32(e); }))])));
+      var co = mk('stco', null);   /* filled after the moov size is known */
+      kids.push(co);
+      /* keep any other known child (none expected), drop the rest */
+      stbl.children = kids;
+      tr._co = co; tr._refs = refs;
+
+      /* media header duration */
+      var mdhd = find(find(tr, 'mdia'), 'mdhd'), md = dvOf(mdhd.payload);
+      if (mdhd.payload[0]) md.setBigUint64(24, BigInt(mediaDur)); else md.setUint32(16, mediaDur);
+
+      /* edit list and track header duration */
+      var tkhd = find(tr, 'tkhd'), td = dvOf(tkhd.payload), trackMovieDur = 0;
+      var edts = find(tr, 'edts'), elst = edts && find(edts, 'elst');
+      if (elst) {
+        var ep = elst.payload, ed = dvOf(ep), ev = ep[0], en = ed.getUint32(4), esz = ev ? 20 : 12, nonEmpty = 0;
+        for (k = 0; k < en; k++) {
+          var o = 8 + k * esz;
+          var mt = ev ? Number(ed.getBigInt64(o + 8)) : ed.getInt32(o + 4);
+          var seg;
+          if (mt === -1) { seg = ev ? Number(ed.getBigUint64(o)) : ed.getUint32(o); }
+          else {
+            nonEmpty++;
+            /* keep the first file's own convention and add the length of the other files */
+            seg = (ev ? Number(ed.getBigUint64(o)) : ed.getUint32(o)) +
+                  Math.round((mediaDur - first.duration) / first.timescale * movieTS);
+            if (ev) ed.setBigUint64(o, BigInt(seg)); else ed.setUint32(o, seg);
+          }
+          trackMovieDur += seg;
+        }
+        if (nonEmpty > 1) fail('這些檔案的剪輯表太複雜，不能直接合併。');
+      } else trackMovieDur = Math.round(mediaDur / first.timescale * movieTS);
+      if (tkhd.payload[0]) td.setBigUint64(28, BigInt(trackMovieDur)); else td.setUint32(20, trackMovieDur);
+      if (trackMovieDur > movieDur) movieDur = trackMovieDur;
+    }
+    if (mv1) mvd.setBigUint64(24, BigInt(movieDur)); else mvd.setUint32(16, movieDur);
+
+    /* chunk offsets need the final head size: measure, then fill */
+    var ftyp = tops[0].ftyp;
+    function fillOffsets(payloadStart) {
+      baseTraks.forEach(function (tr) {
+        var refs = tr._refs, p = new Uint8Array(8 + refs.length * 4), d = dvOf(p);
+        d.setUint32(4, refs.length);
+        refs.forEach(function (r, j) {
+          d.setUint32(8 + j * 4, payloadStart + base[r.file] + (r.off - tops[r.file].mdat.start));
+        });
+        tr._co.payload = p;
+      });
+    }
+    fillOffsets(0);
+    var moovLen = ser({ type: 'moov', children: baseMoov.children }).length;
+    var payloadStart = ftyp.length + moovLen + 8;
+    if (payloadStart + total > 0xFFFFFFF0) fail('合併後的檔案超過 4 GB，這個頁面處理不了。');
+    fillOffsets(payloadStart);
+    var moovBytes = ser({ type: 'moov', children: baseMoov.children });
+    var mh = new Uint8Array(8); dvOf(mh).setUint32(0, total + 8); mh.set(TE.encode('mdat'), 4);
+    var head = concat([ftyp, moovBytes, mh]);
+
+    var parts = [head];
+    for (i = 0; i < files.length; i++) parts.push(files[i].slice(tops[i].mdat.start, tops[i].mdat.end));
+    return { blob: new Blob(parts, { type: 'video/mp4' }), seconds: movieDur / movieTS, bytes: head.length + total };
+  }
+
+  root.mp4Join = mp4Join;
+  if (typeof module !== 'undefined') module.exports = { mp4Join: mp4Join };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+  var items = [];          /* {file, key} in playing order */
+  var result = null;       /* {blob, seconds, bytes} */
+  var busy = false;
+  var fallback = { save: function (r) {   /* plain browser download, for the standalone .html file */
+    return new Promise(function (ok) {
+      var u = URL.createObjectURL(r.data), a = document.createElement('a');
+      a.href = u; a.download = r.filename; document.body.appendChild(a); a.click();
+      setTimeout(function () { a.remove(); URL.revokeObjectURL(u); }, 60000);
+      ok({ status: 'saved' });
+    });
+  } };
+  var dl = fallback;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function mb(n) { return (n / 1000000).toFixed(1) + ' MB'; }
+  function clock(s) { var m = Math.floor(s / 60), r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1); }
+  function setStatus(el, text, cls) { el.textContent = text || ''; el.className = 'status' + (cls ? ' ' + cls : ''); }
+
+  function resetResult() {
+    result = null;
+    var v = $('preview');
+    if (v.src) { try { URL.revokeObjectURL(v.src); } catch (e) {} v.removeAttribute('src'); v.load(); }
+    v.hidden = true;
+    $('savebox').hidden = true;
+    setStatus($('savestatus'), '');
+  }
+
+  function render() {
+    var list = $('list');
+    list.textContent = '';
+    items.forEach(function (it, i) {
+      var li = document.createElement('li');
+      var info = document.createElement('div');
+      var n = document.createElement('div'); n.className = 'fname'; n.textContent = it.file.name;
+      var m = document.createElement('div'); m.className = 'fmeta'; m.textContent = '第 ' + (i + 1) + ' 個・' + mb(it.file.size);
+      info.appendChild(n); info.appendChild(m);
+      var tools = document.createElement('div'); tools.className = 'tools';
+      [['up', '上移', i === 0], ['down', '下移', i === items.length - 1], ['del', '移除', false]].forEach(function (b) {
+        var btn = document.createElement('button');
+        btn.type = 'button'; btn.textContent = b[1]; btn.disabled = b[2] || busy;
+        btn.setAttribute('data-act', b[0]); btn.setAttribute('data-i', i);
+        btn.setAttribute('aria-label', b[1] + '：' + it.file.name);
+        tools.appendChild(btn);
+      });
+      li.appendChild(info); li.appendChild(tools); list.appendChild(li);
+    });
+    var any = items.length > 0;
+    $('empty').hidden = any; list.hidden = !any; $('total').hidden = !any; $('listtools').hidden = !any;
+    var sum = items.reduce(function (a, it) { return a + it.file.size; }, 0);
+    $('total').textContent = items.length + ' 個檔案，共 ' + mb(sum);
+    $('join').disabled = busy || items.length < 2;
+    $('clear').disabled = busy;
+    $('picker').disabled = busy; $('picker2').disabled = busy; $('pickbtn').disabled = busy;
+  }
+
+  function natural(a, b) { return a.file.name.localeCompare(b.file.name, undefined, { numeric: true }); }
+
+  function onPick(e) {
+    var added = Array.prototype.slice.call(e.target.files || []);
+    added.forEach(function (f) {
+      var key = f.name + '|' + f.size + '|' + f.lastModified;
+      if (!items.some(function (it) { return it.key === key; })) items.push({ file: f, key: key });
+    });
+    if (added.length > 1 || items.length === added.length) items.sort(natural);
+    e.target.value = '';
+    resetResult(); setStatus($('status'), '');
+    render();
+  }
+  $('picker').addEventListener('change', onPick);
+  $('picker2').addEventListener('change', onPick);
+  $('pickbtn').addEventListener('click', function () { if (!busy) $('picker').click(); });
+
+  $('list').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || busy) return;
+    var i = +b.getAttribute('data-i'), act = b.getAttribute('data-act'), t;
+    if (act === 'up' && i > 0) { t = items[i - 1]; items[i - 1] = items[i]; items[i] = t; }
+    if (act === 'down' && i < items.length - 1) { t = items[i + 1]; items[i + 1] = items[i]; items[i] = t; }
+    if (act === 'del') items.splice(i, 1);
+    resetResult(); setStatus($('status'), '');
+    render();
+  });
+
+  $('clear').addEventListener('click', function () {
+    if (busy) return;
+    items = []; resetResult(); setStatus($('status'), ''); render();
+  });
+
+  $('join').addEventListener('click', async function () {
+    if (busy || items.length < 2) return;
+    busy = true; resetResult(); render();
+    setStatus($('status'), '合併中…');
+    try {
+      var r = await mp4Join(items.map(function (it) { return it.file; }), function (m) { setStatus($('status'), m); });
+      result = r;
+      setStatus($('status'), '完成：' + clock(r.seconds) + '，' + mb(r.bytes) + '。', 'ok');
+      var base = items[0].file.name.replace(/\.mp4$/i, '');
+      $('savebox').hidden = false;
+      if (!$('outname').value || $('outname').value === 'joined.mp4') $('outname').value = 'joined.mp4';
+      $('save').disabled = !dl;
+      if (!dl) setStatus($('savestatus'), '這個環境無法儲存檔案。', 'err');
+      try {
+        var v = $('preview');
+        v.onloadedmetadata = function () { v.hidden = false; };
+        v.onerror = function () { v.hidden = true; };
+        v.src = URL.createObjectURL(r.blob);
+      } catch (e) {}
+    } catch (err) {
+      setStatus($('status'), err && err.userMessage ? err.userMessage : '合併失敗：' + (err && err.message ? err.message : '不明原因') + '。檔案可能太大，手機記憶體不足。', 'err');
+    }
+    busy = false; render();
+  });
+
+  $('save').addEventListener('click', async function () {
+    if (!result || !dl) return;
+    var name = ($('outname').value || 'joined.mp4').trim();
+    if (!/\.mp4$/i.test(name)) name += '.mp4';
+    setStatus($('savestatus'), '下載中…');
+    try {
+      await dl.save({ filename: name, data: result.blob });
+      setStatus($('savestatus'), '已下載：' + name + '（在 Chrome 的下載項目裡）', 'ok');
+    } catch (e) {
+      var c = e && e.code, msg;
+      if (c === 'declined') msg = '已取消。需要時可以再按一次儲存。';
+      else if (c === 'rate_limited') msg = '剛剛的儲存視窗還開著，請先處理後再按一次。';
+      else if (c === 'too_large') msg = '這個環境收不下這麼大的檔案。';
+      else msg = '這個環境無法儲存檔案。';
+      setStatus($('savestatus'), msg, 'err');
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
